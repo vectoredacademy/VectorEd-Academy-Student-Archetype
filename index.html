@@ -622,6 +622,7 @@
     let shuffledQuestions = [];
     let leadDetails = { fullName: '', email: '', phone: '', university: '', yearLevel: '', difficultSubjects: '' };
     let calculatedArchetypeKey = null;
+    let isEnrolledMode = false;
 
     // Admin Credentials State (Defaults to '123456')
     let adminPassword = localStorage.getItem('ved_admin_pw') || '123456';
@@ -971,9 +972,17 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('mode') === 'enrolled') {
+        document.getElementById('screen1').classList.add('hidden');
+      }
+
       preloadArchetypeImages();
       loadAdminConfigFromCloud().then(() => {
         applyResultScreenConfigs();
+        if (urlParams.get('mode') === 'enrolled') {
+          startEnrolledModeFast();
+        }
       });
     });
 
@@ -1015,6 +1024,33 @@
       if (isValid) {
         leadDetails = { fullName, email, phone, university, yearLevel, difficultSubjects };
       }
+    }
+
+    /* ========================================================
+       5B. ENROLLED STUDENT BYPASS MODE (URL TRIGGERED)
+       ======================================================== */
+    function startEnrolledModeFast() {
+      isEnrolledMode = true;
+      
+      // Assign default tags for Enrolled Students so backend sync succeeds smoothly
+      leadDetails = {
+        fullName: 'Enrolled Scholar',
+        email: 'enrolled.scholar@vectored.ph',
+        phone: '09000000000',
+        university: 'VectorEd Internal',
+        yearLevel: 'Enrolled',
+        difficultSubjects: 'Internal Assessment'
+      };
+
+      prepareShuffledQuiz();
+      currentQuestionIndex = 0;
+      selectedAnswers = [null, null, null, null, null];
+
+      document.getElementById('screen1').classList.add('hidden');
+      document.getElementById('screen2').classList.remove('hidden');
+      
+      renderQuestion();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     /* ========================================================
@@ -1388,13 +1424,19 @@
       shuffledQuestions = [];
       calculatedArchetypeKey = null;
 
-      document.getElementById('leadForm').reset();
-      document.getElementById('startBtnText').innerHTML = 'Start Diagnostic Quiz 🚀';
-      validateForm();
-
       document.getElementById('screen3').classList.add('hidden');
-      document.getElementById('screen1').classList.remove('hidden');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('mode') === 'enrolled') {
+        startEnrolledModeFast();
+      } else {
+        isEnrolledMode = false;
+        document.getElementById('leadForm').reset();
+        document.getElementById('startBtnText').innerHTML = 'Start Diagnostic Quiz 🚀';
+        validateForm();
+        document.getElementById('screen1').classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     }
 
     function openAdminModal() {
