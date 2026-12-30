@@ -115,6 +115,14 @@
       white-space: pre-line;
     }
   </style>
+<style>
+.ved-image-skeleton{position:absolute;inset:0;background:#334155;border-radius:inherit;animation:vedPulse 1.4s ease-in-out infinite;pointer-events:none;z-index:1}
+.ved-image-skeleton[hidden]{display:none!important}
+@keyframes vedPulse{0%,100%{opacity:.85}50%{opacity:.35}}
+.ved-image-ready{animation:vedReveal .22s ease-out}
+@keyframes vedReveal{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.ved-image-skeleton,.ved-image-ready{animation:none}}
+</style>
 </head>
 <body class="min-h-screen flex flex-col justify-between selection:bg-amber-500 selection:text-navy-900">
 
@@ -365,7 +373,7 @@
         <div class="bg-slate-900/90 border border-slate-700 rounded-xl overflow-hidden mb-5 text-center shadow-inner">
           <!-- Archetype Image Container (Uncropped View) -->
           <div class="relative w-full h-auto bg-slate-950 flex items-center justify-center border-b border-slate-700 overflow-hidden p-2 min-h-[220px]">
-            <img id="archetype-img" src="" alt="Archetype Identification Badge" loading="eager" referrerpolicy="no-referrer" onerror="this.onerror=null; if(this.src.endsWith('.md.png')) this.src=this.src.replace('.md.png','.png');" class="w-full h-auto max-h-64 sm:max-h-80 object-contain rounded-lg">
+            <img id="archetype-img" alt="Archetype Identification Badge" loading="eager" referrerpolicy="no-referrer" class="w-full h-auto max-h-64 sm:max-h-80 object-contain rounded-lg">
             <div id="archetypeEmoji" class="absolute bottom-3 left-4 text-3xl sm:text-4xl filter drop-shadow">
               🧽
             </div>
@@ -1023,13 +1031,46 @@
     let retakeBtnConfig = JSON.parse(localStorage.getItem('ved_retake_btn_config')) || defaultRetakeBtnConfig;
 
     // PRELOAD ARCHETYPE IMAGES FOR INSTANT RENDERING
-    function preloadArchetypeImages() {
-      Object.values(archetypeData).forEach(arch => {
-        if (arch && arch.imgUrl) {
-          const img = new Image();
-          img.src = arch.imgUrl;
-        }
+
+    const vedImageCache = new Map();
+    function vedPreload(path) {
+      if (!path) return Promise.resolve(null);
+      const url = new URL(path, document.baseURI).href;
+      if (vedImageCache.has(url)) return vedImageCache.get(url);
+      const promise = new Promise(resolve => {
+        const image = new Image(); image.referrerPolicy = 'no-referrer';
+        const timer = setTimeout(() => finish(null), 15000);
+        let done = false;
+        function finish(value) { if(done) return; done=true; clearTimeout(timer); resolve(value); }
+        image.onload = async () => { try { if(image.decode) await image.decode(); } catch (_) {} finish(image.naturalWidth ? image : null); };
+        image.onerror = () => finish(null);
+        image.src = url;
       });
+      vedImageCache.set(url,promise);
+      promise.then(value => { if(!value && vedImageCache.get(url)===promise) vedImageCache.delete(url); });
+      return promise;
+    }
+    async function vedShowImage(img, fallback, path, alt, keepEmoji=false) {
+      const token = (img._vedToken || 0)+1; img._vedToken=token;
+      const parent=img.parentElement;
+      let skeleton=parent.querySelector('.ved-image-skeleton');
+      if(!skeleton){skeleton=document.createElement('div');skeleton.className='ved-image-skeleton';skeleton.setAttribute('aria-hidden','true');parent.appendChild(skeleton);}
+      skeleton.hidden=true; img.classList.add('hidden'); img.classList.remove('ved-image-ready');
+      fallback.classList.remove('hidden'); img.alt=alt;
+      if(!path){parent.removeAttribute('aria-busy');return;}
+      fallback.classList.add('hidden'); parent.setAttribute('aria-busy','true');
+      const delay=setTimeout(()=>{if(img._vedToken===token)skeleton.hidden=false;},80);
+      let loaded=null;
+      try { loaded=await vedPreload(path); if(!loaded && path.endsWith('.md.png')) loaded=await vedPreload(path.replace('.md.png','.png')); } catch(_) {}
+      clearTimeout(delay); if(img._vedToken!==token)return;
+      if(loaded){img.src=loaded.src; try{if(img.decode)await img.decode();}catch(_){} }
+      if(img._vedToken!==token)return;
+      skeleton.hidden=true; parent.removeAttribute('aria-busy');
+      if(loaded && img.naturalWidth){img.classList.remove('hidden');img.classList.add('ved-image-ready');if(keepEmoji)fallback.classList.remove('hidden');}
+      else {fallback.classList.remove('hidden');}
+    }
+    function preloadArchetypeImages() {
+      Object.values(archetypeData).forEach(arch => {if(arch && arch.imgUrl) vedPreload(arch.imgUrl).catch(()=>{});});
     }
 
     async function loadAdminConfigFromCloud() {
@@ -1080,6 +1121,7 @@
 
       preloadArchetypeImages();
       loadAdminConfigFromCloud().then(() => {
+        preloadArchetypeImages();
         applyResultScreenConfigs();
         if (urlParams.get('mode') === 'enrolled') {
           startEnrolledModeFast();
@@ -1390,7 +1432,7 @@
 
       const imgEl = document.getElementById('archetype-img');
       if (imgEl) {
-        imgEl.src = data.imgUrl;
+        vedShowImage(imgEl, document.getElementById('archetypeEmoji'), data.imgUrl, 'Archetype Identification Badge', true);
       }
       document.getElementById('archetypeEmoji').textContent = data.emoji;
       document.getElementById('archetypeTitle').innerHTML = data.title[currentLang];
